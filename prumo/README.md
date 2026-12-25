@@ -4,22 +4,22 @@ Controle financeiro e de investimentos: importa extrato e carteira, separa os ga
 
 Não usa bibliotecas externas nem etapa de compilação.
 
-## Testar agora (modo local)
+## Usar pelo navegador
 
-```
-cd prumo
-python3 -m http.server 8080
-```
+Endereço, depois de ativar o GitHub Pages: **https://victorheringer7-ui.github.io/PlayGround/**
 
-Abra http://localhost:8080, crie uma conta e clique em **Explorar com dados fictícios**. Nesse modo, a conta existe só no navegador usado. Abrir o `index.html` com dois cliques não funciona: o navegador exige um endereço `http`.
+Para ativar (uma vez só): no repositório, abra **Settings > Pages**, escolha **Deploy from a branch**, selecione o branch que contém a pasta `prumo` e a pasta **/ (root)**, e clique em **Save**. Não é preciso instalar nada.
+
+Enquanto a nuvem não for ativada, cada conta existe só no navegador em que foi criada.
+
+Para desenvolver no computador, sirva a pasta com qualquer servidor estático, como `npm start`. Abrir o `index.html` com dois cliques não funciona.
 
 ## Ativar contas na nuvem
 
 1. Crie um projeto em https://supabase.com.
 2. No **SQL Editor**, execute `supabase/schema.sql`.
-3. Em **Authentication > URL Configuration**, informe o endereço onde o app ficará publicado.
+3. Em **Authentication > URL Configuration**, informe `https://victorheringer7-ui.github.io/PlayGround/prumo/`.
 4. Copie a URL do projeto e a chave pública (`anon`/publishable) para `js/config.js`. Nunca use a chave `service_role`.
-5. Publique a pasta em um serviço com HTTPS, como o GitHub Pages. O endereço será `https://<usuario>.github.io/<repositorio>/prumo/`.
 
 Antes de cadastrar outras pessoas, teste com duas contas: criar, sair, entrar em outro aparelho, redefinir a senha e excluir.
 
