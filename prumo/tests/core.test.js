@@ -108,3 +108,43 @@ test('falha de gravação fica marcada e a fila continua depois de erro no confl
   b.save = save; b.load = load; await s.save(); assert.equal(s.dirty, false); assert.equal(s.unsaved, false); assert.equal(st.at(-1), 'salvo');
 });
 test('mês atual pelo fuso do aparelho', () => { assert.match(F.mesLocal(), /^\d{4}-\d{2}$/); });
+
+/* ---------- Finanças compartilhadas ---------- */
+// Servidor simulado com as mesmas regras do schema.sql: só membros leem e gravam o cofre do grupo; convite vale uma vez.
+class Nuvem {
+  users = {}; vaults = {}; groups = {}; invites = {};
+  conta(email) { const n = this, b = { remote: true, shared: true, uid: null,
+    async signUp(e, a) { n.users[e] = a; b.uid = 'u:' + e; return { session: true }; }, async signIn(e, a) { if (n.users[e] !== a) throw new Error('E-mail ou senha incorretos.'); b.uid = 'u:' + e; },
+    async load() { return structuredClone(n.vaults[b.uid]) ?? null; }, async create(p) { n.vaults[b.uid] = { payload: structuredClone(p), rev: 1 }; return 1; },
+    async save(p, r) { if (n.vaults[b.uid].rev !== r) throw new Conflict(); n.vaults[b.uid] = { payload: structuredClone(p), rev: r + 1 }; return r + 1; }, async changeAuth() {}, async signOut() {},
+    async createGroup(id, p) { n.groups[id] = { members: { [b.uid]: 'dono' }, vault: { payload: structuredClone(p), rev: 1 } }; },
+    async loadGroup(id) { const g = n.groups[id]; return g?.members[b.uid] ? structuredClone(g.vault) : null; },
+    async saveGroup(id, p, r) { const g = n.groups[id]; if (!g?.members[b.uid]) throw new Error('Você não tem mais acesso a este grupo.'); if (g.vault.rev !== r) throw new Conflict(); g.vault = { payload: structuredClone(p), rev: r + 1 }; return r + 1; },
+    async createInvite(id, hash, sealed) { if (!n.groups[id]?.members[b.uid]) throw new Error('rls'); n.invites[hash] = { id, sealed: structuredClone(sealed) }; },
+    async acceptInvite(hash) { const i = n.invites[hash]; if (!i) throw new Error('Convite inválido, já usado ou vencido. Peça outro.'); delete n.invites[hash]; n.groups[i.id].members[b.uid] = 'membro'; return { group_id: i.id, sealed: i.sealed }; },
+    async groupPeople(id) { return Object.entries(n.groups[id].members).map(([u, role]) => ({ user_id: u, email: u.slice(2), role, me: u === b.uid })); },
+    async leaveGroup(id) { delete n.groups[id].members[b.uid]; }, async removeMember(id, u) { delete n.groups[id].members[u]; } }; return b; }
+}
+test('grupo compartilhado: convite de uso único, os dois membros veem os mesmos dados e o servidor não lê nada', async () => {
+  const n = new Nuvem(), ana = new Session(n.conta()), bia = new Session(n.conta());
+  await ana.signUp('ana@x.co', PW); await bia.signUp('bia@x.co', PW);
+  ana.state.tx.push({ id: 'p', date: '2026-12-01', desc: 'SO DA ANA', amount: -100, cat: 'outros' }); await ana.save();
+  const gid = await ana.createGroup('Casa'); await ana.switchTo(gid); assert.equal(ana.state.tx.length, 0);
+  ana.state.tx.push({ id: 'c', date: '2026-12-02', desc: 'MERCADO DA CASA', amount: -5000, cat: 'alimentacao' }); await ana.save();
+  const code = await ana.invite(gid); await assert.rejects(bia.acceptInvite(code.replace(/^./, c => c === 'A' ? 'B' : 'A')), /Convite inválido/);
+  assert.equal(await bia.acceptInvite(code.toLowerCase()), gid); await assert.rejects(new Session(n.conta()).acceptInvite(code), /já usado/);
+  await bia.switchTo(gid); assert.equal(bia.state.tx[0].desc, 'MERCADO DA CASA'); assert.deepEqual(bia.groups.map(g => g.name), ['Casa']);
+  bia.state.tx.push({ id: 'd', date: '2026-12-03', desc: 'LUZ', amount: -9000, cat: 'moradia' }); await bia.save();
+  const ana2 = new Session(n.conta()); await ana2.signIn('ana@x.co', PW); assert.equal(ana2.state.tx[0].desc, 'SO DA ANA'); await ana2.switchTo(gid); assert.deepEqual(ana2.state.tx.map(t => t.desc), ['MERCADO DA CASA', 'LUZ']);
+  await bia.switchTo(''); assert.equal(bia.state.tx.length, 0, 'o pessoal da Bia continua separado');
+  const tudo = JSON.stringify(n); for (const t of ['SO DA ANA', 'MERCADO', 'Casa', 'LUZ']) assert.ok(!tudo.includes(t), 'vazou ' + t);
+  await ana2.switchTo(gid); assert.ok(!JSON.stringify(ana2.state).includes('"key"'), 'a chave do grupo não entra no cofre do grupo');
+});
+test('troca de espaço não perde gravação pendente e restaurar cópia antiga não apaga as chaves dos grupos', async () => {
+  const n = new Nuvem(), s = new Session(n.conta()); await s.signUp('ana@x.co', PW); const gid = await s.createGroup('Casa');
+  await s.switchTo(gid); s.state.rules.push({ key: 'grupo', dir: 'out', cat: 'lazer' }); const p1 = s.save(); await s.switchTo(''); s.state.rules.push({ key: 'pessoal', dir: 'out', cat: 'lazer' }); await Promise.all([p1, s.save()]);
+  const s2 = new Session(n.conta()); await s2.signIn('ana@x.co', PW); assert.deepEqual(s2.state.rules.map(r => r.key), ['pessoal']); await s2.switchTo(gid); assert.deepEqual(s2.state.rules.map(r => r.key), ['grupo']);
+  await s2.switchTo(''); s2.state = normalizeState({ tx: [] }); await s2.save(); assert.equal(s2.groups.length, 1);
+  await s2.leaveGroup(gid); assert.equal(s2.groups.length, 0); assert.equal(s2.active, '');
+});
+test('modo local não oferece compartilhamento', async () => { const s = new Session(new Mem()); s.backend.shared = false; await s.signUp(E, PW); await assert.rejects(s.createGroup('Casa'), /nuvem/); });

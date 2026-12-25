@@ -38,9 +38,14 @@ export function newRecoveryKey() {
   for (const b of bytes) bits += b.toString(2).padStart(8, '0');
   return bits.match(/.{5}/g).map(x => ALPH[parseInt(x, 2)]).join('').match(/.{4}/g).join('-');
 }
-async function recoveryKek(text) {
+/** Limpa uma chave digitada (aceita minúsculas, I/L no lugar de 1 e O no lugar de 0). */
+function cleanKey(text, msg) {
   const clean = String(text).toUpperCase().replace(/[IL]/g, '1').replace(/O/g, '0').replace(/[^0-9A-Z]/g, '');
-  if (clean.length !== 32 || [...clean].some(c => !ALPH.includes(c))) throw new Error('A chave de recuperação tem 32 caracteres. Confira se copiou inteira.');
+  if (clean.length !== 32 || [...clean].some(c => !ALPH.includes(c))) throw new Error(msg);
+  return clean;
+}
+async function recoveryKek(text) {
+  const clean = cleanKey(text, 'A chave de recuperação tem 32 caracteres. Confira se copiou inteira.');
   return aes(await hkdf(enc.encode(clean), 'recovery'), ['encrypt', 'decrypt']);
 }
 
@@ -86,3 +91,18 @@ export async function openBackup(password, file) {
   let raw; try { raw = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(e.iv), additionalData: BACKUP_AAD }, key, unb64(e.ct))); } catch { throw new Error('Senha incorreta para esta cópia.'); }
   return JSON.parse(dec.decode(await pipe(raw, new DecompressionStream('gzip'))));
 }
+
+/* ---------- Finanças compartilhadas ---------- */
+// Cada grupo tem uma chave própria (aleatória). Ela fica guardada dentro do cofre pessoal de cada membro,
+// que já é cifrado; o servidor nunca a vê. O convite leva a chave cifrada com um código de 160 bits que só
+// quem convidou e quem foi convidado conhecem; o servidor guarda apenas o resumo (hash) do código.
+export async function newGroupKey() { const raw = random(32); return { raw: b64(raw), key: await aes(raw, ['encrypt', 'decrypt']) }; }
+export async function importGroupKey(rawB64) { return aes(unb64(rawB64), ['encrypt', 'decrypt']); }
+export async function sealGroup(key, groupId, state) { return seal(key, await pipe(enc.encode(JSON.stringify(state)), new CompressionStream('gzip')), groupId, 'group'); }
+export async function openGroup(key, groupId, box) { return JSON.parse(dec.decode(await pipe(await open(key, box, groupId, 'group'), new DecompressionStream('gzip')))); }
+const inviteMsg = 'O código do convite tem 32 caracteres. Confira se copiou inteiro.';
+export const newInviteCode = newRecoveryKey;
+export async function inviteHash(code) { const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode('prumo/convite-id|' + cleanKey(code, inviteMsg)))); return [...h].map(b => b.toString(16).padStart(2, '0')).join(''); }
+const inviteKey = async code => aes(await hkdf(enc.encode(cleanKey(code, inviteMsg)), 'convite-chave'), ['encrypt', 'decrypt']);
+export async function sealInvite(code, obj) { return seal(await inviteKey(code), enc.encode(JSON.stringify(obj)), 'convite', 'invite'); }
+export async function openInvite(code, box) { try { return JSON.parse(dec.decode(await open(await inviteKey(code), box, 'convite', 'invite'))); } catch { throw new Error('Este código não abre o convite. Confira se copiou inteiro.'); } }

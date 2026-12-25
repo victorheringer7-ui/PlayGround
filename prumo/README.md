@@ -20,12 +20,9 @@ No Chrome do Android, abra o endereço do app, toque no menu (⋮) e em **Adicio
 
 ## Ativar contas na nuvem
 
-1. Crie um projeto em https://supabase.com.
-2. No **SQL Editor**, execute `supabase/schema.sql`.
-3. Em **Authentication > URL Configuration**, informe `https://victorheringer7-ui.github.io/PlayGround/prumo/`.
-4. Copie a URL do projeto e a chave pública (`anon`/publishable) para `js/config.js`. Nunca use a chave `service_role`.
+Passo a passo em [NUVEM.md](NUVEM.md). Resumo: criar um projeto no Supabase, executar `supabase/schema.sql`, informar o endereço do app em **Authentication > URL Configuration** e copiar a URL do projeto e a chave pública (`publishable`/`anon`) para `js/config.js`. Nunca use a chave `secret`/`service_role`.
 
-Antes de cadastrar outras pessoas, teste com duas contas: criar, sair, entrar em outro aparelho, redefinir a senha e excluir.
+Com a nuvem, cada pessoa tem a própria conta, e grupos de finanças compartilhadas (como um casal) podem ser criados em **Segurança e dados > Compartilhar finanças**, com convite por código de uso único.
 
 ## Arquivos aceitos
 
@@ -40,6 +37,7 @@ PDF ainda não é aceito. Os layouts vieram de documentação e projetos públic
 
 - Uma chave aleatória por conta cifra os dados com AES-256-GCM no aparelho. A senha (PBKDF2-SHA256, 600 mil iterações) e a chave de recuperação protegem essa chave.
 - O servidor recebe o conteúdo cifrado, o e-mail e uma chave de autenticação derivada. A senha não é enviada.
+- Cada grupo compartilhado tem uma chave própria, guardada no cofre cifrado de cada membro. O convite leva essa chave cifrada com um código de 160 bits; o servidor guarda só o resumo do código.
 - Chave e dados abertos ficam só na memória. O app tranca após 10 minutos sem uso.
 - Quem perder a senha **e** a chave de recuperação perde os dados.
 - A cópia de segurança (Segurança e dados > Baixar cópia cifrada) sai cifrada com a senha da conta. O app lembra de fazer a cópia a cada 30 dias no modo local e a cada 90 com a nuvem.

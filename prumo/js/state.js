@@ -9,7 +9,7 @@ export const CLASSES = {
   etf: 'ETFs', acoes: 'Ações', exterior: 'Exterior e BDRs', cripto: 'Criptoativos', outros: 'Outros',
 };
 export const uid = () => crypto.randomUUID();
-export const emptyState = () => ({ schema: 1, demo: false, centers: DEFAULT_CENTERS.map(c => ({ ...c })), rules: [], tx: [], accounts: [], imports: [], assets: [], profile: null, consent: null, backupAt: '' });
+export const emptyState = () => ({ schema: 1, demo: false, centers: DEFAULT_CENTERS.map(c => ({ ...c })), rules: [], tx: [], accounts: [], imports: [], assets: [], profile: null, consent: null, backupAt: '', groups: [] });
 
 const S = (v, n = 300) => typeof v === 'string' ? v.slice(0, n) : '';
 const D = v => /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
@@ -32,6 +32,8 @@ export function normalizeState(o) {
   if (o.profile && typeof o.profile === 'object' && o.profile.answers && typeof o.profile.answers === 'object')
     s.profile = { answers: Object.fromEntries(Object.entries(o.profile.answers).filter(([k, v]) => /^[a-z]{1,20}$/.test(k) && Number.isInteger(v) && v >= 0 && v <= 3)), date: D(o.profile.date), ...(o.profile.demo === true && { demo: true }) };
   s.backupAt = S(o.backupAt, 40);
+  // Grupos de finanças compartilhadas: só existem no cofre pessoal (a chave do grupo é segredo de cada membro).
+  s.groups = L(o.groups).map(g => ({ id: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(g.id) ? g.id : '', name: S(g.name, 60) || 'Grupo', key: /^[A-Za-z0-9+/]{43}=$/.test(g.key) ? g.key : '' })).filter((g, i, a) => g.id && g.key && a.findIndex(x => x.id === g.id) === i);
   if (o.consent) s.consent = { version: S(o.consent.version, 20), date: S(o.consent.date, 40) };
   return s;
 }
