@@ -4,7 +4,7 @@ import { emptyState, normalizeState } from './state.js';
 
 /** Cofre aberto: chave e dados existem só na memória desta aba. */
 export class Session {
-  #dek; #env; #rev; #queue = Promise.resolve(); pending = 0; onStatus = () => {}; onConflict = () => {};
+  #dek; #env; #rev; #queue = Promise.resolve(); pending = 0; dirty = false; onStatus = () => {}; onConflict = () => {};
   constructor(backend) { this.backend = backend; }
   #id() { return this.backend.uid; }
 
@@ -35,14 +35,17 @@ export class Session {
   }
   async #write(env = this.#env) { this.#rev = await this.backend.save({ ...env, data: await C.sealState(this.#dek, this.#id(), this.state) }, this.#rev); this.#env = env; }
 
+  /** Há alteração que ainda não chegou ao cofre (gravando agora ou com falha na última tentativa). */
+  get unsaved() { return this.pending > 0 || this.dirty; }
   /** Grava em fila, para nunca haver duas gravações simultâneas. */
   save() {
     this.pending++; this.onStatus('salvando');
     this.#queue = this.#queue.then(async () => {
-      try { if (this.pending === 1) await this.#write(); if (this.pending === 1) this.onStatus('salvo'); }
+      try { if (this.pending === 1) { await this.#write(); this.dirty = false; this.onStatus('salvo'); } }
       catch (e) {
-        if (e instanceof Conflict) { await this.#adopt(await this.backend.load(), this.email); this.onConflict(); this.onStatus('salvo'); }
-        else this.onStatus('erro', e.message);
+        // Um erro aqui não pode quebrar a fila: as próximas gravações precisam continuar rodando.
+        if (e instanceof Conflict) { try { await this.#adopt(await this.backend.load(), this.email); this.dirty = false; this.onConflict(); this.onStatus('salvo'); } catch (x) { this.dirty = true; this.onStatus('erro', x.message); } }
+        else { this.dirty = true; this.onStatus('erro', e.message); }
       } finally { this.pending--; }
     });
     return this.#queue;

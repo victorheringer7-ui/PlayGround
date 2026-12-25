@@ -14,6 +14,10 @@ Enquanto a nuvem não for ativada, cada conta existe só no navegador em que foi
 
 Para desenvolver no computador, sirva a pasta com qualquer servidor estático, como `npm start`. Abrir o `index.html` com dois cliques não funciona.
 
+## Instalar no celular
+
+No Chrome do Android, abra o endereço do app, toque no menu (⋮) e em **Adicionar à tela inicial** ou **Instalar app**. O Prumo abre em tela cheia e funciona sem internet com a última versão baixada.
+
 ## Ativar contas na nuvem
 
 1. Crie um projeto em https://supabase.com.
@@ -38,6 +42,8 @@ PDF ainda não é aceito. Os layouts vieram de documentação e projetos públic
 - O servidor recebe o conteúdo cifrado, o e-mail e uma chave de autenticação derivada. A senha não é enviada.
 - Chave e dados abertos ficam só na memória. O app tranca após 10 minutos sem uso.
 - Quem perder a senha **e** a chave de recuperação perde os dados.
+- A cópia de segurança (Segurança e dados > Baixar cópia cifrada) sai cifrada com a senha da conta. O app lembra de fazer a cópia a cada 30 dias no modo local e a cada 90 com a nuvem.
+- Uma alteração que não foi gravada impede o trancamento automático: o app tenta gravar de novo e avisa.
 - Limite: quem conseguir alterar os arquivos publicados do app pode capturar senhas. Proteja a conta do GitHub com verificação em duas etapas.
 
 ## Manutenção

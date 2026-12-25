@@ -116,7 +116,9 @@ export function summary(state, ym) {
 }
 const median = a => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return Math.round(s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2); };
 /** Mês típico: mediana dos últimos 6 meses fechados (usa o mês corrente só se for o único). */
-export function typical(state, today = new Date().toISOString().slice(0, 7)) {
+/** Mês atual no fuso do aparelho (horário de Brasília para quem está no Brasil), não no de Greenwich. */
+export const mesLocal = (d = new Date()) => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 7);
+export function typical(state, today = mesLocal()) {
   const all = months(state), closed = all.filter(m => m < today), use = (closed.length ? closed : all).slice(-6), s = use.map(m => summary(state, m));
   return { months: use.length, from: use[0], to: use.at(-1), income: median(s.map(x => x.income)), spend: median(s.map(x => x.spend)), surplus: median(s.map(x => x.surplus)) };
 }

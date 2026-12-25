@@ -9,7 +9,7 @@ export const CLASSES = {
   etf: 'ETFs', acoes: 'Ações', exterior: 'Exterior e BDRs', cripto: 'Criptoativos', outros: 'Outros',
 };
 export const uid = () => crypto.randomUUID();
-export const emptyState = () => ({ schema: 1, demo: false, centers: DEFAULT_CENTERS.map(c => ({ ...c })), rules: [], tx: [], accounts: [], imports: [], assets: [], profile: null, consent: null });
+export const emptyState = () => ({ schema: 1, demo: false, centers: DEFAULT_CENTERS.map(c => ({ ...c })), rules: [], tx: [], accounts: [], imports: [], assets: [], profile: null, consent: null, backupAt: '' });
 
 const S = (v, n = 300) => typeof v === 'string' ? v.slice(0, n) : '';
 const D = v => /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
@@ -31,6 +31,7 @@ export function normalizeState(o) {
   s.assets = L(o.assets).map(a => ({ id: S(a.id, 60) || uid(), name: S(a.name, 160), cls: CLASSES[a.cls] ? a.cls : 'outros', issuer: S(a.issuer, 120), inst: S(a.inst, 120), value: I(a.value), issue: D(a.issue), maturity: D(a.maturity), liquid: a.liquid === true, source: a.source === 'b3' ? 'b3' : 'manual', refDate: D(a.refDate), ...(a.demo === true && { demo: true }) })).filter(a => a.name && a.value > 0);
   if (o.profile && typeof o.profile === 'object' && o.profile.answers && typeof o.profile.answers === 'object')
     s.profile = { answers: Object.fromEntries(Object.entries(o.profile.answers).filter(([k, v]) => /^[a-z]{1,20}$/.test(k) && Number.isInteger(v) && v >= 0 && v <= 3)), date: D(o.profile.date), ...(o.profile.demo === true && { demo: true }) };
+  s.backupAt = S(o.backupAt, 40);
   if (o.consent) s.consent = { version: S(o.consent.version, 20), date: S(o.consent.date, 40) };
   return s;
 }

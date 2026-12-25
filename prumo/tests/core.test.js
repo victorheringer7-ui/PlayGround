@@ -94,3 +94,17 @@ test('remover o exemplo em cofre antigo, sem marcação, também preserva os dad
   s.assets.push({ name: 'CDB EX', source: 'b3', refDate: F.DEMO_REF, value: 1 }, { name: 'LCI REAL', source: 'manual', value: 1 }); s.profile = { answers: { ...F.DEMO_PROFILE } };
   F.removeDemo(s); assert.deepEqual(s.tx.map(t => t.id), ['b']); assert.deepEqual(s.assets.map(a => a.name), ['LCI REAL']); assert.deepEqual(s.imports.map(i => i.id), ['i3']); assert.equal(s.profile, null);
 });
+
+test('cópia de segurança cifrada: abre com a senha certa, recusa a errada e não expõe os dados', async () => {
+  const s = emptyState(); s.tx.push({ id: 'a', date: '2026-12-01', desc: 'PADARIA SECRETA', amount: -100, cat: 'alimentacao' });
+  const b = await C.sealBackup(PW, s), txt = JSON.stringify(b); assert.ok(!txt.includes('SECRETA')); assert.equal(b.app, 'prumo');
+  assert.equal(normalizeState(await C.openBackup(PW, JSON.parse(txt))).tx[0].desc, 'PADARIA SECRETA');
+  await assert.rejects(C.openBackup('outra senha qualquer', b), /incorreta/); await assert.rejects(C.openBackup(PW, { app: 'prumo', state: {} }), /não é uma cópia cifrada/);
+});
+test('falha de gravação fica marcada e a fila continua depois de erro no conflito', async () => {
+  const b = new Mem(), s = new Session(b); await s.signUp(E, PW); const save = b.save.bind(b);
+  b.save = async () => { throw new Error('sem rede'); }; let st = []; s.onStatus = k => st.push(k); await s.save(); assert.equal(s.dirty, true); assert.equal(s.unsaved, true); assert.equal(st.at(-1), 'erro');
+  b.save = async () => { throw new Conflict(); }; const load = b.load.bind(b); b.load = async () => { throw new Error('sem rede'); }; await s.save(); assert.equal(s.dirty, true);
+  b.save = save; b.load = load; await s.save(); assert.equal(s.dirty, false); assert.equal(s.unsaved, false); assert.equal(st.at(-1), 'salvo');
+});
+test('mês atual pelo fuso do aparelho', () => { assert.match(F.mesLocal(), /^\d{4}-\d{2}$/); });

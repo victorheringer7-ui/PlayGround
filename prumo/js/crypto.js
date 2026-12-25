@@ -70,3 +70,19 @@ export async function rewrap(env, id, by, newKek, newRecovery) {
 
 export async function sealState(dek, id, state) { return seal(dek, await pipe(enc.encode(JSON.stringify(state)), new CompressionStream('gzip')), id, 'data'); }
 export async function openState(dek, id, box) { return JSON.parse(dec.decode(await pipe(await open(dek, box, id, 'data'), new DecompressionStream('gzip')))); }
+
+/** Cópia de segurança cifrada com a senha: sal aleatório, PBKDF2 e AES-256-GCM. Abre em qualquer aparelho. */
+const BACKUP_AAD = enc.encode('prumo|backup|1');
+export async function sealBackup(password, state) {
+  const salt = random(16), iv = random(12), key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: KDF.iterations }, await crypto.subtle.importKey('raw', enc.encode(String(password).normalize('NFKC')), 'PBKDF2', false, ['deriveKey']), { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: BACKUP_AAD }, key, await pipe(enc.encode(JSON.stringify(state)), new CompressionStream('gzip')));
+  return { app: 'prumo', v: 2, exportedAt: new Date().toISOString(), enc: { kdf: { ...KDF, salt: b64(salt) }, iv: b64(iv), ct: b64(ct) } };
+}
+export async function openBackup(password, file) {
+  const e = file?.enc; if (!e?.kdf?.salt || !e.iv || !e.ct) throw new Error('Este arquivo não é uma cópia cifrada do Prumo.');
+  if (e.kdf.name !== KDF.name || !Number.isInteger(e.kdf.iterations) || e.kdf.iterations < 100000 || e.kdf.iterations > 5000000) throw new Error('Cópia em formato desconhecido.');
+  const salt = unb64(e.kdf.salt), base = await crypto.subtle.importKey('raw', enc.encode(String(password).normalize('NFKC')), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: e.kdf.iterations }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  let raw; try { raw = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(e.iv), additionalData: BACKUP_AAD }, key, unb64(e.ct))); } catch { throw new Error('Senha incorreta para esta cópia.'); }
+  return JSON.parse(dec.decode(await pipe(raw, new DecompressionStream('gzip'))));
+}

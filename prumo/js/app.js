@@ -1,9 +1,9 @@
 import { makeBackend } from './backend.js'; import { Session } from './session.js'; import { LOCK_MINUTES } from './config.js';
-import { h, svg, toast, campo, icone, prumo, janela, some } from './ui.js'; import { TELAS } from './telas.js'; import { summary, months } from './finance.js';
+import { h, svg, toast, campo, icone, prumo, janela, confirmar, some } from './ui.js'; import { TELAS } from './telas.js'; import { summary, months } from './finance.js';
 
 if (top !== self) { document.documentElement.replaceChildren(); throw new Error('O Prumo não abre dentro de outra página.'); }
 const root = document.getElementById('app'), backend = makeBackend();
-let s = null, status = '', timer;
+let s = null, status = '', timer, retry;
 export const app = { get state() { return s.state; }, get session() { return s; }, mes: '', filtro: '', periodo: '', params: {}, ir(t, p = {}) { app.params = p; if (location.hash === '#' + t) tela(); else location.hash = t; }, salvar() { s.save(); tela(); }, tela, sair };
 
 const GRUPOS = [['Acompanhar', [['visao', 'Visão geral', 'painel'], ['relatorio', 'Relatório', 'relatorio']]], ['Dinheiro', [['lancamentos', 'Lançamentos', 'lista'], ['importar', 'Importar arquivos', 'importar'], ['centros', 'Centros de custo', 'centros']]], ['Investimentos', [['carteira', 'Carteira', 'carteira'], ['perfil', 'Perfil do investidor', 'perfil']]], ['Conta', [['conta', 'Segurança e dados', 'cadeado']]]];
@@ -16,23 +16,32 @@ function tela() {
   const rev = summary(s.state, '').review, focus = document.activeElement?.id, y = scrollY, same = root.dataset.tela === id;
   const lado = h('nav', { class: 'lado', id: 'menu', 'aria-label': 'Menu principal' }, h('div', { class: 'logo' }, h('img', { src: 'icon.svg', alt: '' }), 'Prumo'),
     GRUPOS.map(([g, it]) => h('div', { class: 'grupo' }, h('h2', null, g), it.map(([k, n, ic]) => h('a', { href: '#' + k, 'aria-current': k === id && 'page', onclick: () => { app.params = {}; root.classList.remove('aberto'); if (k === id) tela(); } }, icone(ic), n, k === 'lancamentos' && rev > 0 && h('span', { class: 'selo', title: 'Lançamentos para revisar' }, rev, h('span', { class: 'vh' }, ' para revisar')))))),
-    h('footer', null, h('span', null, s.email), h('span', { id: 'status' }, status), h('button', { onclick: () => sair() }, backend.remote ? 'Sair' : 'Trancar')));
+    h('footer', null, h('span', null, s.email), h('span', { id: 'status' }, status), h('button', { onclick: () => sairPedido() }, backend.remote ? 'Sair' : 'Trancar')));
   const [titulo, fn] = TELAS[id], main = h('main', { tabindex: -1 }); main.append(...[fn(app, titulo)].flat());
   root.replaceChildren(h('div', { class: 'topo' }, h('div', { class: 'logo' }, h('img', { src: 'icon.svg', alt: '' }), 'Prumo'), h('button', { 'aria-controls': 'menu', onclick: () => root.classList.toggle('aberto') }, 'Menu')), h('div', { class: 'veu', onclick: () => root.classList.remove('aberto') }), h('div', { class: 'casca' }, lado, main));
   root.dataset.tela = id; document.title = `${titulo} | Prumo`; scrollTo(0, same ? y : 0);
   if (same && focus) document.getElementById(focus)?.focus({ preventScroll: true });
 }
-async function sair(msg) { clearTimeout(timer); const x = s; s = null; document.querySelectorAll('dialog').forEach(d => d.close()); root.replaceChildren(); history.replaceState(null, '', location.pathname); app.params = {}; app.mes = app.filtro = app.periodo = ''; await x?.lock(); acesso('entrar'); if (msg) toast(msg); }
-function vigia() { clearTimeout(timer); if (s?.state) timer = setTimeout(() => sair('Tranquei o app por inatividade.'), LOCK_MINUTES * 60000); }
+async function sairPedido() { if (s?.unsaved && !await confirmar('Há uma alteração sem salvar', 'A última alteração ainda não foi gravada. Se sair agora, ela se perde.', 'Sair mesmo assim')) return; sair(); }
+async function sair(msg) { clearTimeout(timer); clearTimeout(retry); const x = s; s = null; document.querySelectorAll('dialog').forEach(d => d.close()); root.replaceChildren(); history.replaceState(null, '', location.pathname); app.params = {}; app.mes = app.filtro = app.periodo = ''; await x?.lock(); acesso('entrar'); if (msg) toast(msg); }
+/** Tranca por inatividade, mas nunca com alteração sem gravar: tenta gravar de novo e adia um minuto. */
+function vigia() { clearTimeout(timer); if (s?.state) timer = setTimeout(inativo, LOCK_MINUTES * 60000); }
+function inativo() {
+  if (!s?.state) return;
+  if (!s.unsaved) return sair('Tranquei o app por inatividade.');
+  s.save(); timer = setTimeout(inativo, 60000);
+  toast('Não tranquei o app porque há uma alteração sem salvar. Estou tentando gravar de novo.', true);
+}
 for (const e of ['pointerdown', 'keydown', 'scroll']) addEventListener(e, vigia, { passive: true });
 addEventListener('hashchange', () => { if (s?.state) tela(); });
-addEventListener('beforeunload', e => { if (s?.pending) e.preventDefault(); });
+addEventListener('beforeunload', e => { if (s?.unsaved) e.preventDefault(); });
 
 function abrir(novo) {
   s = novo; status = backend.remote ? 'Salvo na nuvem' : 'Salvo neste navegador';
-  s.onStatus = (k, m) => { status = k === 'salvando' ? 'Salvando…' : k === 'salvo' ? (backend.remote ? 'Salvo na nuvem' : 'Salvo neste navegador') : 'Não foi salvo'; const el = document.getElementById('status'); if (el) el.textContent = status; if (k === 'erro') toast(`${m} A última alteração ainda não foi salva.`, true); };
+  s.onStatus = (k, m) => { status = k === 'salvando' ? 'Salvando…' : k === 'salvo' ? (backend.remote ? 'Salvo na nuvem' : 'Salvo neste navegador') : 'Não foi salvo'; const el = document.getElementById('status'); if (el) el.textContent = status; if (k === 'erro') { toast(`${m} A última alteração ainda não foi salva. Vou tentar de novo em 30 segundos.`, true); clearTimeout(retry); retry = setTimeout(() => { if (s?.dirty && !s.pending) s.save(); }, 30000); } };
   s.onConflict = () => { tela(); toast('Os dados mudaram em outro aparelho ou aba. Carreguei a versão mais nova; refaça a última alteração.', true); };
   if (!location.hash) history.replaceState(null, '', '#visao'); tela(); vigia();
+  if (!backend.remote) navigator.storage?.persist?.().catch(() => {}); // pede ao navegador para não apagar o cofre sozinho
 }
 
 /* ---------- Cadastro, login e recuperação ---------- */
@@ -88,3 +97,4 @@ async function inicio() {
 }
 export const recomecar = () => { s = null; clearTimeout(timer); history.replaceState(null, '', location.pathname); acesso('criar'); };
 inicio();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
