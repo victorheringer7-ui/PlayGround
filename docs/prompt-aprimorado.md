@@ -1,6 +1,6 @@
 # Prompt aprimorado (PCTF+): app de controle financeiro e perfil de investidor
 
-Situação: **revisado, não validado** (validar = executar e conferir os critérios de sucesso).
+Situação: **executado** (app em `prumo/`). Os critérios de sucesso foram conferidos com dados fictícios; faltam arquivos reais e um projeto Supabase real.
 
 ## Persona
 Atue como desenvolvedor full-stack sênior, com experiência em finanças pessoais no Brasil e segurança de dados. Escreva para usuários leigos, em português do Brasil.
