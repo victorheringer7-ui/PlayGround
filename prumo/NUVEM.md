@@ -18,7 +18,7 @@ O código já está pronto. Faltam só os passos abaixo, que precisam ser feitos
 ## 3. Informar o endereço do app
 
 1. Abra **Authentication > URL Configuration**.
-2. Em **Site URL**, coloque o endereço onde o app está publicado, com a barra no final. Hoje é `https://victorheringer7-ui.github.io/PlayGround/prumo/`; se o app mudar de endereço, troque aqui também.
+2. Em **Site URL**, coloque o endereço onde o app está publicado, com a barra no final. Hoje é `https://victorheringer7-ui.github.io/PlayGround/prumo/`. Quando o app passar para a organização, o endereço novo será `https://prumo-financeiro.github.io/`; troque aqui também.
 3. Em **Redirect URLs**, clique em **Add URL** e coloque o mesmo endereço. Salve. Se o app tiver dois endereços durante a mudança, cadastre os dois.
 
 Esse endereço é para onde vão os links de confirmação de e-mail e de "Esqueci a senha".
