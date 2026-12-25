@@ -1,0 +1,78 @@
+import test from 'node:test'; import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
+import * as P from '../js/parsers.js'; import * as F from '../js/finance.js'; import * as R from '../js/profile.js'; import * as C from '../js/crypto.js';
+import { emptyState, normalizeState } from '../js/state.js'; import { Session } from '../js/session.js'; import { Conflict } from '../js/backend.js';
+const file = n => new Uint8Array(readFileSync(new URL('../exemplos/' + n, import.meta.url))), bytes = s => new TextEncoder().encode(s);
+const load = (s, st, account = st.account) => { st = { ...st, account }; const rows = F.markDuplicates(s, account, st.tx).filter(t => !t.dup).map(t => ({ ...t, ...F.classify(t.desc, t.amount, s.rules) })); F.commitStatement(s, st, rows, 'x'); return rows.length; };
+
+test('valores em formatos brasileiros e do OFX', () => {
+  for (const [v, e] of [['-1.234,56', -123456], ['R$ 1.234,56', 123456], ['1.234', 123400], ['1,234.56', 123456], ['(10,00)', -1000], ['10,00 D', -1000], ['- R$ 5,5', -550], ['0,00', 0], ['', null], ['abc', null], ['-', null], [19.9, 1990]]) assert.equal(P.parseMoney(v), e, String(v));
+  assert.equal(P.parseMoney('-1.234', true), -123); assert.equal(P.parseMoney('-65,00', true), -6500);
+});
+test('datas válidas e inválidas', () => { assert.equal(P.parseDate('05/03/2026'), '2026-03-05'); assert.equal(P.parseDate('20261130100000[-3:BRT]'), '2026-11-30'); assert.equal(P.parseDate('31/02/2026'), ''); assert.equal(P.parseDate(46091), '2026-03-10'); });
+
+test('OFX sem fechamento e em windows-1252: total confere e reimportação não duplica', async () => {
+  const [st] = await P.readFile('e.ofx', file('extrato-exemplo.ofx')), s = emptyState();
+  assert.equal(st.tx.length, 60); assert.ok(st.tx.some(t => t.desc === 'MARCENARIA AÇÃO')); assert.equal(st.balance, 420000 + st.tx.reduce((a, t) => a + t.amount, 0));
+  assert.equal(load(s, st), 60); assert.equal(load(s, st), 0);
+  const all = F.summary(s, ''); assert.equal(Object.values(all.byCenter).reduce((a, b) => a + b, 0), all.spend); assert.equal(all.income, 685000 * 3); assert.equal(all.invested, 270000);
+});
+test('compras iguais no mesmo dia contam por ocorrência; FITID repetido não apaga lançamentos', () => {
+  const s = emptyState(), c = { date: '2026-11-01', amount: -500, desc: 'CAFE', fitid: 'X' }, st = tx => ({ account: 'A', type: 'conta', ext: '', tx });
+  assert.equal(load(s, st([c])), 1); assert.equal(load(s, st([c, c, { ...c, desc: 'PAO', amount: -700 }])), 2); assert.equal(load(s, st([c, c])), 0);
+});
+test('linhas de saldo do BB são ignoradas e várias contas são separadas', () => {
+  const t = (n, v) => `<STMTTRN><DTPOSTED>20261101<TRNAMT>${v}<MEMO>${n}</STMTTRN>`;
+  const r = P.parseOFX(`<OFX><STMTRS><ACCTID>1111${t('Saldo Anterior', '10,00')}${t('PIX', '-3,50')}</STMTRS><CCSTMTRS><ACCTID>2222${t('LOJA', '-8.00')}</CCSTMTRS></OFX>`);
+  assert.equal(r.length, 2); assert.equal(r[0].tx.length, 1); assert.equal(r[0].tx[0].amount, -350); assert.equal(r[1].type, 'cartao');
+});
+test('CSV Nubank cartão inverte o sinal; CSV Inter tem preâmbulo e confere saldo corrido', async () => {
+  const [n] = await P.readFile('n.csv', file('cartao-nubank-exemplo.csv')); assert.equal(n.tx[0].amount, -2390); assert.equal(n.type, 'cartao'); assert.equal(F.classify(n.tx[3].desc, n.tx[3].amount).cat, '_transf');
+  const inter = v => P.readFile('i.csv', bytes(`Extrato Conta Corrente\nConta;123\n\nData Lançamento;Histórico;Descrição;Valor;Saldo\n03/11/2026;Pix enviado;Joao;-50,00;${v}\n02/11/2026;Compra;Padaria;-1.010,00;1.000,00\n`));
+  const [i] = await inter('950,00'); assert.equal(i.tx[0].desc, 'Pix enviado Joao'); assert.equal(i.runningOk, true); assert.equal(i.balance, 95000); assert.equal((await inter('900,00'))[0].runningOk, false);
+});
+test('CSV desconhecido pede mapeamento e arquivos inválidos são recusados', async () => {
+  assert.equal((await P.readFile('x.csv', bytes('quando;o que;quanto\n01/01/2026;a;1,00')))[0].kind, 'mapear');
+  await assert.rejects(P.readFile('x.pdf', bytes('%PDF-1.7')), /PDF/); await assert.rejects(P.readFile('x', bytes('oi')), /Não reconheci/); await assert.rejects(P.readFile('x.xlsx', bytes('PK\x03\x04lixo')), /planilha/); await assert.rejects(P.readFile('x', new Uint8Array()), /vazio/);
+});
+test('Posição B3 em XLSX: classes, soma por ativo e valores', async () => {
+  const [p] = await P.readFile('b3.xlsx', file('posicao-b3-exemplo.xlsx')), by = Object.fromEntries(p.assets.map(a => [a.name, a]));
+  assert.equal(p.assets.length, 6); assert.equal(by['EXEM3 - EMPRESA EXEMPLO S.A.'].value, 637500); assert.equal(by['CDB - BANCO EXEMPLO S.A.'].cls, 'posfixado'); assert.equal(by['LCA - BANCO MODELO S.A.'].issue, '2026-05-15'); assert.equal(by['Tesouro IPCA+ 2035'].cls, 'ipca'); assert.equal(by['Tesouro Selic 2029'].liquid, true);
+});
+test('correção de categoria vira regra para a próxima importação, sem inverter entradas', () => {
+  const s = emptyState(), st = { account: 'A', type: 'conta', ext: '', tx: [{ date: '2026-10-02', amount: -6500, desc: 'PIX ENVIADO MARCENARIA SOUZA 02/10', fitid: '' }, { date: '2026-10-09', amount: -100, desc: 'PIX ENVIADO MARCENARIA SOUZA 09/10', fitid: '' }] };
+  load(s, st); assert.equal(s.tx[0].review, true); assert.equal(F.recategorize(s, s.tx[0].id, 'moradia'), 1);
+  assert.equal(F.classify('PIX ENVIADO MARCENARIA SOUZA 05/11', -9900, s.rules).cat, 'moradia'); assert.equal(F.classify('PIX RECEBIDO MARCENARIA SOUZA', 9900, s.rules).cat, '_receita');
+});
+test('termos parecidos não se confundem', () => { for (const [d, c] of [['IMPOSTO DE RENDA DARF', 'impostos'], ['POSTO AVENIDA', 'transporte'], ['PAGAMENTO DE FATURA', '_transf'], ['MERCADO LIVRE', 'outros'], ['SUPERMERCADO X', 'alimentacao'], ['APLICACAO CDB', '_invest'], ['PAG BOLETO TIM SA', 'moradia']]) assert.equal(F.classify(d, -100).cat, c, d); });
+test('conferência de saldo entre importações', () => {
+  const s = emptyState(); s.imports.push({ account: 'A', balance: 10000, balanceDate: '2026-10-31' }); const rows = [{ date: '2026-11-02', amount: -2500 }, { date: '2026-10-30', amount: -9 }];
+  assert.equal(F.checkBalance(s, 'A', rows, 7500, '2026-11-30').diff, 0); assert.equal(F.checkBalance(s, 'A', rows, 7000, '2026-11-30').diff, -500); assert.equal(F.checkBalance(s, 'B', rows, 1, '2026-11-30'), null);
+});
+test('perfil: extremos, travas e questionário incompleto', () => {
+  const all = v => Object.fromEntries(R.QUESTIONS.map(q => [q.id, v]));
+  assert.equal(R.evaluate(all(0)).id, 'conservador'); assert.equal(R.evaluate(all(3)).id, 'arrojado'); assert.equal(R.evaluate({ ...all(3), prazo: 0 }).id, 'conservador'); assert.equal(R.evaluate({ ...all(3), reserva: 0 }).id, 'moderado'); assert.equal(R.evaluate({ prazo: 1 }), null);
+  const p = R.portfolio([{ name: 'CDB X', issuer: 'Banco X', cls: 'posfixado', value: 20000000 }, { name: 'LCI X', issuer: 'BANCO X', cls: 'posfixado', value: 6000000 }]); assert.ok(p.issuers[0].fgc > R.FGC_LIMIT); assert.equal(p.risk, 0.75);
+  assert.match(R.taxNote({ name: 'LCI X', issue: '2027-01-01' }), /5%/); assert.match(R.taxNote({ name: 'LCI X', issue: '2026-12-31' }), /Isento/); assert.match(R.taxNote({ name: 'LCI X', issue: '' }), /confirmar/);
+});
+test('estado restaurado é saneado', () => { const s = normalizeState({ tx: [{ date: 'x', amount: 1 }, { date: '2026-01-01', amount: 1.5 }, { date: '2026-01-01', amount: 5, cat: '__proto__', desc: {} }], assets: 'x', centers: [{ id: '_receita', name: 'x' }] }); assert.equal(s.tx.length, 1); assert.equal(s.tx[0].cat, 'outros'); assert.equal(s.centers.length, 9); });
+
+/* ---------- Cofre ---------- */
+class Mem { remote = true; users = {}; async signUp(e, a) { e = e.toLowerCase(); this.users[e] = a; this.uid = 'u:' + e; return { session: true }; } async signIn(e, a) { e = e.toLowerCase(); if (this.users[e] !== a) throw new Error('E-mail ou senha incorretos.'); this.uid = 'u:' + e; } async load() { return structuredClone(this.rec) ?? null; } async create(p) { this.rec = { payload: p, rev: 1 }; return 1; } async save(p, r) { if (this.rec.rev !== r) throw new Conflict(); this.rec = { payload: structuredClone(p), rev: r + 1 }; return r + 1; } async changeAuth(a) { if (this.failAuth) throw new Error('rede'); this.users[this.uid.slice(2)] = a; } async signOut() {} }
+const PW = 'frase longa de teste', E = 'a@b.co';
+test('cofre: nada legível no servidor, senha errada falha, troca e recuperação preservam os dados', async () => {
+  const b = new Mem(), s = new Session(b), { recoveryKey } = await s.signUp(E, PW); s.state.rules.push({ key: 'segredo farmacia', dir: 'out', cat: 'saude' }); await s.save();
+  assert.ok(!JSON.stringify(b.rec).includes('segredo')); assert.notEqual(b.users[E], PW);
+  await assert.rejects(new Session(b).signIn(E, 'outra senha qualquer'), /incorretos/);
+  await assert.rejects(s.changePassword('errada errada', 'nova frase de teste'), /não confere/); await s.changePassword(PW, 'nova frase de teste'); assert.equal(b.rec.payload.pwdPrev, undefined);
+  const s2 = new Session(b); await s2.signIn(E.toUpperCase(), 'nova frase de teste'); assert.equal(s2.state.rules[0].key, 'segredo farmacia');
+  const s3 = new Session(b); b.uid = 'u:' + E; await assert.rejects(s3.recover(E, '0'.repeat(32), 'terceira frase longa'), /incorreta/); await s3.recover(E, recoveryKey.toLowerCase(), 'terceira frase longa'); assert.equal(s3.state.rules.length, 1);
+  const s4 = new Session(b); await s4.signIn(E, 'terceira frase longa');
+  await s4.lock(); assert.equal(s4.state, null);
+});
+test('troca de senha interrompida não tranca o cofre; gravação concorrente não sobrescreve', async () => {
+  const b = new Mem(), s = new Session(b); await s.signUp(E, PW); b.failAuth = true; await assert.rejects(s.changePassword(PW, 'nova frase de teste')); b.failAuth = false;
+  const x = new Session(b), y = new Session(b); await x.signIn(E, PW); await y.signIn(E, PW);
+  x.state.rules.push({ key: 'primeiro', dir: 'out', cat: 'lazer' }); await x.save(); let c = 0; y.onConflict = () => c++; y.state.rules.push({ key: 'segundo', dir: 'out', cat: 'lazer' }); await y.save();
+  assert.equal(c, 1); assert.deepEqual(y.state.rules.map(r => r.key), ['primeiro']);
+});
+test('cofre adulterado ou trocado entre contas não abre', async () => { const k = await C.deriveFromPassword(E, PW), { env } = await C.createEnvelope('u1', k.kek, C.newRecoveryKey()); await assert.rejects(C.unlockWithPassword(env, 'u2', k.kek)); });
