@@ -5,7 +5,7 @@ import { plain } from './parsers.js';
 const OUT = [
   [TRANSF, /mesma titularidade|entre contas|(pagamento|pagto|pgto|pag|debito aut\w*)\.? (de |da |do )?(fatura|cartao)|\bfatura (do )?cartao|pagamento recebido/],
   [INVEST, /\baplicacao\b|\baplic\b|\bresgate\b|\b(rdb|cdb|lci|lca)\b|tesouro direto|compra de (acoes|fii)|nota de corretagem|\bcorretora\b|\baporte\b/],
-  ['impostos', /\b(iof|iptu|ipva|darf|das|inss|irpf|receita federal|licenciamento|multa|anuidade|tarifa|juros|encargos?|cesta de servicos)\b/],
+  ['impostos', /^das\b|\bdas (mei|simples)\b|\b(pagamento|pagto|pgto|pag)\.? (do )?das\b|\bpgmei\b|simples nacional|\b(iof|iptu|ipva|darf|inss|irpf|receita federal|licenciamento|multa|anuidade|tarifa|juros|encargos?|cesta de servicos)\b/],
   ['assinaturas', /netflix|spotify|amazon prime|prime video|disney|\bhbo\b|\bmax\b.*stream|youtube|globoplay|deezer|icloud|apple\.com|google (one|storage)|microsoft|openai|chatgpt|anthropic|adobe|paramount|crunchyroll/],
   ['saude', /farmacia|drogari|drogasil|droga ?raia|pague menos|panvel|hospital|clinica|laborat|dentista|odonto|unimed|amil\b|hapvida|medic[oa]|psicolog|academia|smart ?fit|gympass|wellhub/],
   ['educacao', /escola|colegio|faculdade|universidade|\bcurso\b|udemy|alura|livraria|papelaria|\bsenai\b|mensalidade escolar/],
@@ -70,6 +70,35 @@ export function commitAssets(state, assets, refDate, file, b3) {
   if (b3) state.assets = state.assets.filter(a => a.source !== 'b3');
   for (const a of assets) state.assets.push({ ...a, id: uid(), refDate, liquid: old.get(key(a))?.liquid ?? a.liquid, issue: a.issue || old.get(key(a))?.issue || '' });
   state.imports.push({ id: uid(), file, at: new Date().toISOString(), kind: 'carteira', account: '', count: assets.length, balance: null, balanceDate: '' });
+}
+
+/* ---------- Dados fictícios ---------- */
+export const DEMO_FILES = ['extrato-exemplo.ofx', 'cartao-nubank-exemplo.csv', 'posicao-b3-exemplo.xlsx'], DEMO_REF = '2026-11-30';
+export const DEMO_PROFILE = { prazo: 2, finalidade: 2, perda: 2, renda: 3, reserva: 2, necessidade: 2, produtos: 2, experiencia: 2, frequencia: 1 };
+/** Marca como fictício o que foi incluído depois do ponto `antes` (tamanhos das listas; `perfil`: o perfil também é do exemplo). */
+export function markDemo(state, antes) {
+  const imps = state.imports.slice(antes.imports), ids = new Set(imps.map(i => i.id)), contas = new Set(imps.map(i => i.account));
+  for (const i of imps) i.demo = true;
+  for (const t of state.tx) if (ids.has(t.importId)) t.demo = true;
+  for (const a of state.assets.slice(antes.assets)) a.demo = true;
+  for (const a of state.accounts.slice(antes.accounts)) if (contas.has(a.name)) a.demo = true;
+  if (antes.perfil && state.profile) state.profile.demo = true;
+  state.demo = true;
+}
+/** Remove só os dados fictícios; o que a pessoa importou ou cadastrou continua. Devolve quantos itens saíram. */
+export function removeDemo(state) {
+  const marcado = [state.tx, state.assets, state.imports].some(l => l.some(x => x.demo)), antigo = !marcado; // cofres de antes da marcação
+  const doExemplo = i => i.demo || (antigo && DEMO_FILES.includes(i.file)), imps = state.imports.filter(doExemplo), ids = new Set(imps.map(i => i.id));
+  const b3Exemplo = antigo && imps.some(i => i.file === 'posicao-b3-exemplo.xlsx');
+  const n = { tx: state.tx.length, assets: state.assets.length };
+  state.tx = state.tx.filter(t => !(t.demo || (antigo && ids.has(t.importId))));
+  state.assets = state.assets.filter(a => !(a.demo || (b3Exemplo && a.source === 'b3' && a.refDate === DEMO_REF)));
+  state.imports = state.imports.filter(i => !doExemplo(i));
+  const contas = new Set(imps.map(i => i.account)), usadas = new Set(state.tx.map(t => t.account));
+  state.accounts = state.accounts.filter(a => usadas.has(a.name) || !(a.demo || contas.has(a.name)));
+  if (state.profile && (state.profile.demo || (antigo && JSON.stringify(state.profile.answers) === JSON.stringify(DEMO_PROFILE)))) state.profile = null;
+  state.demo = false;
+  return { tx: n.tx - state.tx.length, assets: n.assets - state.assets.length };
 }
 
 /* ---------- Indicadores ---------- */

@@ -4,7 +4,7 @@ import { h, svg, toast, campo, icone, prumo, janela, some } from './ui.js'; impo
 if (top !== self) { document.documentElement.replaceChildren(); throw new Error('O Prumo não abre dentro de outra página.'); }
 const root = document.getElementById('app'), backend = makeBackend();
 let s = null, status = '', timer;
-export const app = { get state() { return s.state; }, get session() { return s; }, mes: '', filtro: '', params: {}, ir(t, p = {}) { app.params = p; if (location.hash === '#' + t) tela(); else location.hash = t; }, salvar() { s.save(); tela(); }, tela, sair };
+export const app = { get state() { return s.state; }, get session() { return s; }, mes: '', filtro: '', periodo: '', params: {}, ir(t, p = {}) { app.params = p; if (location.hash === '#' + t) tela(); else location.hash = t; }, salvar() { s.save(); tela(); }, tela, sair };
 
 const GRUPOS = [['Acompanhar', [['visao', 'Visão geral', 'painel'], ['relatorio', 'Relatório', 'relatorio']]], ['Dinheiro', [['lancamentos', 'Lançamentos', 'lista'], ['importar', 'Importar arquivos', 'importar'], ['centros', 'Centros de custo', 'centros']]], ['Investimentos', [['carteira', 'Carteira', 'carteira'], ['perfil', 'Perfil do investidor', 'perfil']]], ['Conta', [['conta', 'Segurança e dados', 'cadeado']]]];
 
@@ -22,7 +22,7 @@ function tela() {
   root.dataset.tela = id; document.title = `${titulo} | Prumo`; scrollTo(0, same ? y : 0);
   if (same && focus) document.getElementById(focus)?.focus({ preventScroll: true });
 }
-async function sair(msg) { clearTimeout(timer); const x = s; s = null; document.querySelectorAll('dialog').forEach(d => d.close()); root.replaceChildren(); history.replaceState(null, '', location.pathname); app.params = {}; app.mes = app.filtro = ''; await x?.lock(); acesso('entrar'); if (msg) toast(msg); }
+async function sair(msg) { clearTimeout(timer); const x = s; s = null; document.querySelectorAll('dialog').forEach(d => d.close()); root.replaceChildren(); history.replaceState(null, '', location.pathname); app.params = {}; app.mes = app.filtro = app.periodo = ''; await x?.lock(); acesso('entrar'); if (msg) toast(msg); }
 function vigia() { clearTimeout(timer); if (s?.state) timer = setTimeout(() => sair('Tranquei o app por inatividade.'), LOCK_MINUTES * 60000); }
 for (const e of ['pointerdown', 'keydown', 'scroll']) addEventListener(e, vigia, { passive: true });
 addEventListener('hashchange', () => { if (s?.state) tela(); });

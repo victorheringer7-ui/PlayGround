@@ -76,3 +76,21 @@ test('troca de senha interrompida não tranca o cofre; gravação concorrente n�
   assert.equal(c, 1); assert.deepEqual(y.state.rules.map(r => r.key), ['primeiro']);
 });
 test('cofre adulterado ou trocado entre contas não abre', async () => { const k = await C.deriveFromPassword(E, PW), { env } = await C.createEnvelope('u1', k.kek, C.newRecoveryKey()); await assert.rejects(C.unlockWithPassword(env, 'u2', k.kek)); });
+
+test('nomes com "das" não viram imposto; o DAS do MEI continua em impostos', () => {
+  for (const [d, c] of [['PADARIA DAS FLORES', 'alimentacao'], ['CASA DAS CARNES', 'outros'], ['RESTAURANTE DAS MINAS', 'alimentacao'], ['DAS MEI 11/2026', 'impostos'], ['PAGAMENTO DAS', 'impostos'], ['PGMEI 052026', 'impostos'], ['DAS SIMPLES NACIONAL', 'impostos']]) assert.equal(F.classify(d, -100).cat, c, d);
+});
+test('remover o exemplo apaga só os dados fictícios', async () => {
+  const s = emptyState(), antes = { imports: 0, assets: 0, accounts: 0, perfil: true }, [ex] = await P.readFile('e.ofx', file('extrato-exemplo.ofx'));
+  load(s, ex); s.profile = { answers: { ...F.DEMO_PROFILE }, date: '2026-12-01' }; s.assets.push({ id: 'd', name: 'CDB EX', cls: 'posfixado', value: 100, source: 'b3', refDate: F.DEMO_REF }); F.markDemo(s, antes);
+  load(s, { account: 'Minha conta', type: 'conta', ext: '', tx: [{ date: '2026-12-02', amount: -4500, desc: 'PADARIA REAL', fitid: '' }] }); s.assets.push({ id: 'r', name: 'LCI REAL', cls: 'posfixado', value: 500, source: 'manual' });
+  const n = normalizeState(JSON.parse(JSON.stringify(s))); assert.equal(n.demo, true); assert.equal(n.tx.filter(t => t.demo).length, 60);
+  const r = F.removeDemo(n); assert.deepEqual(r, { tx: 60, assets: 1 }); assert.equal(n.tx.length, 1); assert.equal(n.tx[0].desc, 'PADARIA REAL'); assert.deepEqual(n.assets.map(a => a.name), ['LCI REAL']); assert.equal(n.profile, null); assert.equal(n.demo, false); assert.deepEqual(n.accounts.map(a => a.name), ['Minha conta']);
+});
+test('remover o exemplo em cofre antigo, sem marcação, também preserva os dados reais', () => {
+  const s = emptyState(); s.demo = true;
+  s.imports.push({ id: 'i1', file: 'extrato-exemplo.ofx', account: 'Conta X', kind: 'extrato' }, { id: 'i2', file: 'posicao-b3-exemplo.xlsx', account: '', kind: 'carteira' }, { id: 'i3', file: 'meu-extrato.ofx', account: 'Minha', kind: 'extrato' });
+  s.tx.push({ id: 'a', date: '2026-11-01', amount: -1, importId: 'i1', account: 'Conta X' }, { id: 'b', date: '2026-12-01', amount: -2, importId: 'i3', account: 'Minha' });
+  s.assets.push({ name: 'CDB EX', source: 'b3', refDate: F.DEMO_REF, value: 1 }, { name: 'LCI REAL', source: 'manual', value: 1 }); s.profile = { answers: { ...F.DEMO_PROFILE } };
+  F.removeDemo(s); assert.deepEqual(s.tx.map(t => t.id), ['b']); assert.deepEqual(s.assets.map(a => a.name), ['LCI REAL']); assert.deepEqual(s.imports.map(i => i.id), ['i3']); assert.equal(s.profile, null);
+});

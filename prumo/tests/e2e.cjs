@@ -46,12 +46,12 @@ const srv = http.createServer((q, r) => {
   }
   if (!parte || parte === 'nuvem') {
   p = await nova(); await p.route('**/js/config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'export const SUPABASE_URL=location.origin,SUPABASE_ANON_KEY="anon",LOCK_MINUTES=10;' })); await p.goto(url); await criar(p, 'bia@exemplo.com'); await p.getByText('Enviamos um link').waitFor(); await entrar(p, 'bia@exemplo.com', PW); const k2 = await chave(p);
-  await p.getByRole('button', { name: 'fictícios' }).click(); await p.getByText('Você está vendo dados fictícios').waitFor(); await p.waitForFunction(() => document.getElementById('status').textContent === 'Salvo na nuvem'); assert(vault.rev >= 2);
+  await p.getByRole('button', { name: 'fictícios' }).click(); await p.getByText('Há dados fictícios no app').waitFor(); await p.waitForFunction(() => document.getElementById('status').textContent === 'Salvo na nuvem'); assert(vault.rev >= 2);
   await p.getByRole('button', { name: 'Sair' }).click(); await p.goto(url + '#access_token=t&refresh_token=r&expires_in=3600&type=recovery'); await p.reload(); await p.getByText('Definir nova senha').waitFor(); assert(!p.url().includes('access_token')); await p.getByLabel('Chave de recuperação').fill(k2); await p.getByLabel('Nova senha', { exact: true }).fill(PW + 'y'); await p.getByLabel('Repita').fill(PW + 'y'); await p.getByRole('button', { name: 'Redefinir senha' }).click(); await p.getByText('Gastos por centro de custo').waitFor();
   assert.equal(vault.payload.pwdPrev, undefined); for (const t of [PW, 'SALARIO', 'MARCENARIA', k2]) assert(!posts.some(b => b.includes(t)), 'enviou ' + t);
   }
   if (!parte || parte === 'celular') {
-  p = await nova(devices['iPhone 13']); await p.goto(url); await foto(p, 'm1-entrar'); await criar(p, 'cel@exemplo.com'); await chave(p); await p.getByRole('button', { name: 'fictícios' }).click(); await p.getByText('Você está vendo').waitFor(); await foto(p, 'm2-visao');
+  p = await nova(devices['iPhone 13']); await p.goto(url); await foto(p, 'm1-entrar'); await criar(p, 'cel@exemplo.com'); await chave(p); await p.getByRole('button', { name: 'fictícios' }).click(); await p.getByText('Há dados fictícios').waitFor(); await foto(p, 'm2-visao');
   for (const [t, n] of [['Relatório', 'm3-relatorio'], ['Lançamentos', 'm4-lancamentos'], ['Carteira', 'm5-carteira'], ['Centros de custo', 'm6-centros'], ['Segurança e dados', 'm7-conta']]) { await p.getByRole('button', { name: 'Menu' }).click(); if (n === 'm3-relatorio') { await p.waitForTimeout(250); await foto(p, 'm0-menu', false); } await vai(p, t); await p.waitForTimeout(250); await foto(p, n); assert(await p.evaluate(() => document.documentElement.scrollWidth <= screen.width), 'rolagem lateral em ' + t); }
   }
   assert.deepEqual(errs, []); await br.close(); srv.close(); console.log('e2e ' + (parte || 'completo') + ': tudo certo');
